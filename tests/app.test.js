@@ -1,4 +1,4 @@
-const { analyze, emojis, explainGuess } = require('../app.js');
+const { analyze, emojis, explainGuess, rankGuesses } = require('../app.js');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -100,6 +100,59 @@ test('explainGuess shows only the matching terms and counts each position once',
   assert.strictEqual(guess.index, analyze('生气生气'));
   assert.deepStrictEqual(explainGuess('哈哈生气'), {index: 0, score: 2, keywords: ['哈哈'], tied: true});
   assert.deepStrictEqual(explainGuess(''), {index: 0, score: 0, keywords: [], tied: false});
+});
+
+test('ordinary phrases do not leak isolated emotion words into scores', () => {
+  for (const clue of ['天气和空气', '勇气与运气', '气温很低', '语气客气', '气象人气', '氧气与力气',
+    '累计积累', '累积', '不累也不困', '困难与困境', '牛奶蜗牛', '奶牛牛肉', '棒棒糖和棒球',
+    '要求和需求', '求职请求', '不生气', '没有生气', '没生气', '不烦', '麻烦你']) {
+    assert.strictEqual(explainGuess(clue).score, 0, clue);
+  }
+});
+
+test('qualifiers affect only their own occurrence in the clue', () => {
+  assert.deepStrictEqual(rankGuesses('天气真热，我好生气')[0].ranges, [[7, 9]]);
+  assert.strictEqual(explainGuess('不累，后来又累了').score, 1);
+  assert.strictEqual(explainGuess('不开心').index, 5);
+  assert.strictEqual(explainGuess('想哭').index, 5);
+  assert.strictEqual(explainGuess('想睡').index, 2);
+  assert.strictEqual(explainGuess('困惑').index, 3);
+  assert.strictEqual(explainGuess('棒棒糖真棒').score, 1);
+});
+
+test('rankings account for all ties and keep UTF-16 offsets for rendering', () => {
+  const clue = '🧑🏽‍🎨哈哈\n生气';
+  const rows = rankGuesses(clue);
+  assert.strictEqual(rows.length, emojis.length);
+  assert.deepStrictEqual(rows.slice(0, 2).map(row => row.index), [0, 4]);
+  assert.strictEqual(clue.slice(...rows[0].ranges[0]), '哈哈');
+  assert.strictEqual(clue.slice(...rows[1].ranges[0]), '生气');
+  assert.deepStrictEqual(rankGuesses('哈哈哈🦉哈哈')[0].ranges, [[0, 3], [5, 7]]);
+  assert.deepStrictEqual(rankGuesses('')[0].ranges, []);
+});
+
+test('all keyword pairs produce consistent sorted scores and disjoint highlights', () => {
+  const terms = emojis.flatMap(e => e.words);
+  for (const a of terms) for (const b of terms) {
+    const clue = a + '🪴' + b;
+    const rows = rankGuesses(clue);
+    assert.strictEqual(rows[0].index, analyze(clue));
+    rows.forEach((row, i) => {
+      if (i) {
+        const prev = rows[i - 1];
+        assert(prev.score > row.score || (prev.score === row.score && prev.index < row.index));
+      }
+      let end = -1;
+      let size = 0;
+      for (const [start, stop] of row.ranges) {
+        assert(start > end && stop > start && stop <= clue.length);
+        assert(!clue.slice(start, stop).includes('🪴'));
+        size += stop - start;
+        end = stop;
+      }
+      assert.strictEqual(size, row.score);
+    });
+  }
 });
 
 test('README documents the test command', () => {
