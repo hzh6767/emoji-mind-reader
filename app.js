@@ -15,26 +15,34 @@ const emojis = [
   {char: '🤯', name: '震惊', words: ['震惊', '天啊', '居然', '没想到', '爆炸', '离谱']}
 ];
 
-function analyze(clue) {
+function explainGuess(clue) {
   // Score = number of distinct clue characters covered by this emoji's keywords.
   // Counting distinct positions (rather than summing word lengths) stops an
   // overlapping pair such as "生气"/"气" from scoring more than the clue itself.
   const scores = emojis.map((emoji) => {
     const matched = new Set();
+    const keywords = [];
     emoji.words.forEach((word) => {
       let from = clue.indexOf(word);
+      if (from !== -1) keywords.push(word);
       while (from !== -1) {
         for (let i = from; i < from + word.length; i += 1) matched.add(i);
         from = clue.indexOf(word, from + 1);
       }
     });
-    return matched.size;
+    return { score: matched.size, keywords };
   });
-  return scores.indexOf(Math.max(...scores));
+  const best = Math.max(...scores.map(item => item.score));
+  const index = scores.findIndex(item => item.score === best);
+  return { index, ...scores[index], tied: best > 0 && scores.filter(item => item.score === best).length > 1 };
+}
+
+function analyze(clue) {
+  return explainGuess(clue).index;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { analyze, emojis };
+  module.exports = { analyze, emojis, explainGuess };
 }
 
 let selected = null;
@@ -45,8 +53,10 @@ if (typeof document !== 'undefined') {
   const grid = $('#emojiGrid');
   const readButton = $('#read');
   const clue = $('#clue');
+  const reason = $('#reason');
   function prepareRound() {
     $('#guess').textContent = '？';
+    reason.textContent = '';
     $('#message').textContent = '秘密已锁定，可以开始读心了。';
     readButton.disabled = false;
   }
@@ -79,7 +89,10 @@ if (typeof document !== 'undefined') {
 
   readButton.addEventListener('click', () => {
     if (readButton.disabled) return;
-    const guessIndex = analyze(clue.value);
+    const { index: guessIndex, score, keywords, tied } = explainGuess(clue.value);
+    reason.textContent = score
+      ? `命中「${keywords.join('」「')}」，共覆盖 ${score} 个字。${tied ? '得分相同，按表情顺序选择。' : ''}`
+      : '没有匹配的关键词，默认猜第一个表情。';
     readButton.disabled = true;
     const hit = guessIndex === selected;
     rounds += 1;
@@ -99,6 +112,7 @@ if (typeof document !== 'undefined') {
     });
     readButton.disabled = true;
     $('#guess').textContent = '？';
+    reason.textContent = '';
     $('#message').textContent = '先选择一个秘密表情，读心雷达才会启动。';
     clue.value = '';
     updateScore();

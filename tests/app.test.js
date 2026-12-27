@@ -1,4 +1,4 @@
-const { analyze, emojis } = require('../app.js');
+const { analyze, emojis, explainGuess } = require('../app.js');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -92,6 +92,14 @@ test('overlapping keywords do not double-count (气 within 生气)', () => {
   // 开心(哈哈=2) must tie-beat 烦躁, whose 生气(2)+气(1) overlap on one character.
   const result = analyze('哈哈生气');
   assert(emojis[result].name === '开心', `Expected 开心, got ${emojis[result].name}`);
+});
+
+test('explainGuess shows only the matching terms and counts each position once', () => {
+  const guess = explainGuess('生气生气');
+  assert.deepStrictEqual(guess, {index: 4, score: 4, keywords: ['生气', '气'], tied: false});
+  assert.strictEqual(guess.index, analyze('生气生气'));
+  assert.deepStrictEqual(explainGuess('哈哈生气'), {index: 0, score: 2, keywords: ['哈哈'], tied: true});
+  assert.deepStrictEqual(explainGuess(''), {index: 0, score: 0, keywords: [], tied: false});
 });
 
 test('README documents the test command', () => {
